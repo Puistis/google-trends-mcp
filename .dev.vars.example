@@ -1,0 +1,7 @@
+# Copy this file to .dev.vars and fill in your values
+# Get your API key from: https://rapidapi.com/google-trends-scraper1/api/google-trends-scraper1
+GOOGLE_TRENDS_API_KEY=your-rapidapi-key-here
+
+# Generate a random token for URL-based authentication
+# This token will be required as a query parameter: /mcp?token=YOUR_TOKEN
+MCP_AUTH_TOKEN=your-secret-token-here
