@@ -1,243 +1,131 @@
-#!/usr/bin/env node
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpAgent } from "agents/mcp";
+import { z } from "zod";
 
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema
-} from '@modelcontextprotocol/sdk/types.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import axios, { AxiosError } from 'axios';
-import * as dotenv from 'dotenv';
-import {
-  StatusParams,
-  QuestionsParams,
-  TrendingParams,
-  StatusResponse,
-  QuestionsResponse,
-  TrendingResponse,
-  ApiError
-} from './types.js';
+const API_HOST = "google-trends-scraper1.p.rapidapi.com";
 
-dotenv.config();
+async function makeApiRequest(
+	endpoint: string,
+	apiKey: string,
+	params?: Record<string, string>
+): Promise<any> {
+	const url = new URL(`https://${API_HOST}/${endpoint}`);
+	if (params) {
+		for (const [key, value] of Object.entries(params)) {
+			url.searchParams.set(key, value);
+		}
+	}
 
-const API_KEY = process.env.GOOGLE_TRENDS_API_KEY || '44a4da87d0msh5a2369bfd18fae9p1b5245jsne0f4b09f2132';
-if (!API_KEY) {
-  console.error('Error: GOOGLE_TRENDS_API_KEY environment variable is required');
-  console.error('Please set it in your .env file or environment');
-  console.error('Get your API key from: https://rapidapi.com/google-trends-scraper1/api/google-trends-scraper1');
-  process.exit(1);
-}
-const API_HOST = 'google-trends-scraper1.p.rapidapi.com';
+	const response = await fetch(url.toString(), {
+		headers: {
+			"x-rapidapi-key": apiKey,
+			"x-rapidapi-host": API_HOST,
+		},
+	});
 
-class GoogleTrendsMcpServer {
-  private server: Server;
+	if (!response.ok) {
+		throw new Error(`API request failed: ${response.status} ${response.statusText}`);
+	}
 
-  constructor() {
-    this.server = new Server(
-      {
-        name: 'google-trends-mcp',
-        version: '1.0.0',
-      },
-      {
-        capabilities: {
-          tools: {},
-        },
-      }
-    );
-
-    this.setupHandlers();
-  }
-
-  private setupHandlers() {
-    this.server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: this.getTools(),
-    }));
-
-    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
-      const { name, arguments: args } = request.params;
-
-      try {
-        switch (name) {
-          case 'google_trends_status':
-            return await this.handleStatus(args as unknown as StatusParams);
-          case 'google_trends_questions':
-            return await this.handleQuestions(args as unknown as QuestionsParams);
-          case 'google_trends_trending':
-            return await this.handleTrending(args as unknown as TrendingParams);
-          default:
-            throw new Error(`Unknown tool: ${name}`);
-        }
-      } catch (error) {
-        const apiError = this.handleError(error);
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error: ${apiError.message}`,
-            },
-          ],
-          isError: true,
-        };
-      }
-    });
-  }
-
-  private getTools(): Tool[] {
-    return [
-      {
-        name: 'google_trends_status',
-        description: 'Check the status of the Google Trends API',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            language: {
-              type: 'string',
-              description: 'Language code (e.g., "en")',
-              default: 'en',
-            },
-            country: {
-              type: 'string',
-              description: 'Country code (e.g., "US")',
-              default: 'US',
-            },
-          },
-          required: [],
-        },
-      },
-      {
-        name: 'google_trends_questions',
-        description: 'Get trending questions from Google Trends',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            language: {
-              type: 'string',
-              description: 'Language code (e.g., "en")',
-              default: 'en',
-            },
-            country: {
-              type: 'string',
-              description: 'Country code (e.g., "US")',
-              default: 'US',
-            },
-          },
-          required: [],
-        },
-      },
-      {
-        name: 'google_trends_trending',
-        description: 'Get currently trending topics from Google Trends',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            language: {
-              type: 'string',
-              description: 'Language code (e.g., "en")',
-              default: 'en',
-            },
-            country: {
-              type: 'string',
-              description: 'Country code (e.g., "US")',
-              default: 'US',
-            },
-          },
-          required: [],
-        },
-      },
-    ];
-  }
-
-  private async makeApiRequest(endpoint: string, params?: Record<string, string>) {
-    const response = await axios.get(`https://${API_HOST}/${endpoint}`, {
-      params,
-      headers: {
-        'x-rapidapi-key': API_KEY,
-        'x-rapidapi-host': API_HOST,
-      },
-    });
-    return response.data;
-  }
-
-  private async handleStatus(_params: StatusParams) {
-    const data = await this.makeApiRequest('status');
-
-    const response: StatusResponse = {
-      status: data || { status: 'unknown' },
-    };
-
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(response, null, 2),
-        },
-      ],
-    };
-  }
-
-  private async handleQuestions(_params: QuestionsParams) {
-    const data = await this.makeApiRequest('questions');
-
-    const response: QuestionsResponse = {
-      questions: data.questions || data || [],
-    };
-
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(response, null, 2),
-        },
-      ],
-    };
-  }
-
-  private async handleTrending(_params: TrendingParams) {
-    const data = await this.makeApiRequest('trending');
-
-    const response: TrendingResponse = {
-      trending: data.trending || data || [],
-    };
-
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(response, null, 2),
-        },
-      ],
-    };
-  }
-
-  private handleError(error: unknown): ApiError {
-    if (error instanceof AxiosError) {
-      return {
-        error: 'API Error',
-        message: error.response?.data?.message || error.message,
-        statusCode: error.response?.status,
-      };
-    }
-    
-    if (error instanceof Error) {
-      return {
-        error: 'Server Error',
-        message: error.message,
-      };
-    }
-
-    return {
-      error: 'Unknown Error',
-      message: 'An unexpected error occurred',
-    };
-  }
-
-  async run() {
-    const transport = new StdioServerTransport();
-    await this.server.connect(transport);
-    console.error('Google Trends MCP server running on stdio');
-  }
+	return response.json();
 }
 
-const server = new GoogleTrendsMcpServer();
-server.run().catch(console.error);
+export class GoogleTrendsMCP extends McpAgent {
+	server = new McpServer({
+		name: "google-trends-mcp",
+		version: "1.0.0",
+	});
+
+	async init() {
+		this.server.tool(
+			"google_trends_status",
+			"Check the status of the Google Trends API",
+			{
+				language: z.string().optional().default("en").describe('Language code (e.g., "en")'),
+				country: z.string().optional().default("US").describe('Country code (e.g., "US")'),
+			},
+			async ({ language, country }) => {
+				const apiKey = (this.env as Env).GOOGLE_TRENDS_API_KEY;
+				const data = await makeApiRequest("status", apiKey, { language, country });
+				return {
+					content: [
+						{
+							type: "text" as const,
+							text: JSON.stringify({ status: data || { status: "unknown" } }, null, 2),
+						},
+					],
+				};
+			}
+		);
+
+		this.server.tool(
+			"google_trends_questions",
+			"Get trending questions from Google Trends",
+			{
+				language: z.string().optional().default("en").describe('Language code (e.g., "en")'),
+				country: z.string().optional().default("US").describe('Country code (e.g., "US")'),
+			},
+			async ({ language, country }) => {
+				const apiKey = (this.env as Env).GOOGLE_TRENDS_API_KEY;
+				const data = await makeApiRequest("questions", apiKey, { language, country });
+				return {
+					content: [
+						{
+							type: "text" as const,
+							text: JSON.stringify({ questions: data.questions || data || [] }, null, 2),
+						},
+					],
+				};
+			}
+		);
+
+		this.server.tool(
+			"google_trends_trending",
+			"Get currently trending topics from Google Trends",
+			{
+				language: z.string().optional().default("en").describe('Language code (e.g., "en")'),
+				country: z.string().optional().default("US").describe('Country code (e.g., "US")'),
+			},
+			async ({ language, country }) => {
+				const apiKey = (this.env as Env).GOOGLE_TRENDS_API_KEY;
+				const data = await makeApiRequest("trending", apiKey, { language, country });
+				return {
+					content: [
+						{
+							type: "text" as const,
+							text: JSON.stringify({ trending: data.trending || data || [] }, null, 2),
+						},
+					],
+				};
+			}
+		);
+	}
+}
+
+export default {
+	fetch(request: Request, env: Env, ctx: ExecutionContext) {
+		const url = new URL(request.url);
+
+		// Token-based authentication: require ?token= query parameter
+		const token = url.searchParams.get("token");
+		if (!token || token !== env.MCP_AUTH_TOKEN) {
+			return new Response("Unauthorized", { status: 401 });
+		}
+
+		// Remove token from URL before passing to MCP handler so it doesn't interfere
+		url.searchParams.delete("token");
+
+		if (url.pathname === "/mcp") {
+			// Reconstruct the request without the token param
+			const cleanUrl = url.toString();
+			const cleanRequest = new Request(cleanUrl, {
+				method: request.method,
+				headers: request.headers,
+				body: request.body,
+			});
+			return GoogleTrendsMCP.serve("/mcp").fetch(cleanRequest, env, ctx);
+		}
+
+		return new Response("Not found", { status: 404 });
+	},
+};

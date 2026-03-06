@@ -35,3 +35,7 @@ coverage/
 examples.txt
 
 .mcp.json
+
+# Cloudflare
+.wrangler/
+.dev.vars
